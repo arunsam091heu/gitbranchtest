@@ -1,0 +1,48 @@
+To fix over-redaction and under-redaction in your current pipeline, apply these four targeted fixes:
+
+1. Fix Over-Redaction: Anchor the Data Subject Clearly
+
+Over-redaction happens when the model panics and redacts everyone's PII, including the person who requested the SAR.
+• Provide a Subject Profile: Pass explicit identifiers for the requester in your system prompt (e.g., Subject Name: John Doe, Aliases: J. Doe, Johnny, Email: john@example.com, Employee ID: 8841).
+• Use Negative Constraints: Explicitly instruct the model what not to touch."Rule: Do NOT redact any mention of the Data Subject (John Doe), their job title, or public company policies. ONLY redact third-party individuals, their contact details, and opinions expressed about John Doe by third parties."
+
+2. Fix Under-Redaction: Force "Chain-of-Thought" Classification
+
+Under-redaction happens when the model rushes to output a list of redactions and misses indirect identifiers (e.g., "the manager in the Dublin office" or "his wife").
+• Use Structured JSON with Reasoning: Require GPT-5.4 to classify every entity it finds before deciding whether to redact it. When the model writes down why an entity is a third party, under-redaction drops dramatically.json
+{
+  "detections": [
+    {
+      "text": "Sarah Jenkins",
+      "word_ids":,
+      "entity_type": "Person",
+      "belongs_to": "Third Party",
+      "reasoning": "HR manager mentioned in email CC; not the requester.",
+      "action": "REDACT"
+    },
+    {
+      "text": "John Doe",
+      "word_ids":,
+      "entity_type": "Person",
+      "belongs_to": "Data Subject",
+      "reasoning": "Matches SAR requester profile.",
+      "action": "KEEP"
+    }
+  ]
+}
+ജാഗ്രതയോടെ കോഡ് ഉപയോഗിക്കുക.
+
+3. Fix Contextual Confusion: Chunk by Document/Email, Not Arbitrary Pages
+
+If you feed a 20-page PDF all at once, the model loses track of context (causing random under-redaction). If you cut a sentence in half across pages, it misses pronouns or roles (causing over-redaction).
+• Segment by logical boundaries: Split the extracted text by email thread, form section, or overlapping page windows (e.g., Page 1 + first 15 lines of Page 2) so context is never broken mid-sentence.
+• Preserve layout structure: If you use Azure Document Intelligence, pass Markdown output (output_content_format="markdown") rather than a flat wall of text so tables, headers, and From: / To: / CC: blocks stay visually clear to the text model.
+
+4. Use a Two-Pass "Self-Audit" for Zero-Miss Compliance
+
+For strict SAR compliance, run a second lightweight prompt pass over the already redacted text:
+1. Pass 1 (Redactor): Identifies and masks third-party PII.
+2. Pass 2 (Auditor): Receives the masked text (with [REDACTED] placeholders) and is asked: "Act as a GDPR compliance auditor. Read this redacted document for John Doe's SAR. List any remaining names, roles, dates, or clues that could still identify a third party."
+If you'd like to troubleshoot your exact pipeline, share:
+• A sample snippet of your current prompt (no real PII needed)
+• An example of what it's over-redacting or missing (e.g., email headers, pronouns, job titles)

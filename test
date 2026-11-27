@@ -46,3 +46,37 @@ For strict SAR compliance, run a second lightweight prompt pass over the already
 If you'd like to troubleshoot your exact pipeline, share:
 • A sample snippet of your current prompt (no real PII needed)
 • An example of what it's over-redacting or missing (e.g., email headers, pronouns, job titles)
+
+
+
+
+
+
+
+
+
+
+Build a Python Subject Access Request (SAR) PDF and Image Redaction Pipeline using Azure AI Document Intelligence, Azure OpenAI (GPT-5.4), and PyMuPDF (fitz).
+Core Goal:
+Accept any scanned PDF, digital PDF, or image (.jpg, .png, .tiff) along with a Data Subject Profile (the person who requested the SAR). Automatically redact all third-party personal data (PII) and confidential third-party information while keeping the Data Subject's own information visible.
+Required 5-Step Architecture:
+1. Input Normalization (PyMuPDF):
+	• Open the input file with PyMuPDF. If it is an image, convert it to a single-page PDF (convert_to_pdf()) so all inputs use standardized 72 DPI PDF coordinates.
+2. Layout & Exact Word Coordinates (Azure AI Document Intelligence):
+	• Send the normalized PDF bytes to Azure Document Intelligence (prebuilt-layout).
+	• Loop through every page and assign every detected word a sequential ID (W1, W2, W3, etc.).
+	• Convert each word's bounding polygon from inches to PDF points (1 inch = 72 points) and store word_id -> fitz.Rect(x0, y0, x1, y1) in a lookup dictionary.
+	• Build a tagged text string for each page: [W1] Word1 [W2] Word2 ....
+3. Multimodal Contextual Analysis (Azure OpenAI gpt-5.4):
+	• Render each PDF page as a 150 DPI PNG base64 image.
+	• Make one multimodal API call per page to GPT-5.4 (temperature=0, response_format={"type": "json_object"}), passing both the page image (for visual layout, tables, and signature context) and the tagged OCR word list ([W1]...) plus the Data Subject Profile.
+	• Instruct GPT-5.4 to classify every detected entity with reasoning (KEEP if it belongs to the Data Subject; REDACT if it is a third party), returning the exact word_ids to redact, plus normalized [ymin, xmin, ymax, xmax] boxes (0–1000 scale) for any non-text visual items like handwritten signatures or face photos.
+4. Destructive Redaction & Sanitization (PyMuPDF):
+	• For every word_id marked REDACT, look up its exact fitz.Rect from Step 2 and call page.add_redact_annot(rect, fill=(0, 0, 0)).
+	• Convert any vision bounding boxes from 0–1000 scale to page dimensions and add redaction annotations for them as well.
+	• Run page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS) so both underlying text characters and scanned image pixels are permanently destroyed.
+5. Metadata Scrubbing & Logging:
+	• Clear all PDF metadata (doc.set_metadata({}) and doc.del_xml_metadata()) before saving the final redacted PDF.
+	• Print or save the JSON reasoning log showing every kept vs. redacted entity for GDPR audit review.
+Deliverables:
+Write clean, modular, production-ready Python code with clear configuration variables for Azure endpoints/keys, error handling, and a runnable main() test block.
